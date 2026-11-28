@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
@@ -23,7 +24,11 @@ from docclass.classifier import (
     classify,
     select_fewshot,
 )
+from docclass.data import load_manifest
 from docclass.images import DEFAULT_MAX_EDGE
+from docclass.pricing import PRICES
+
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 
 NO_KEY_MESSAGE = (
     "No valid Anthropic API key. Set ANTHROPIC_API_KEY (see .env.example), "
@@ -62,10 +67,8 @@ def cmd_classify(args: argparse.Namespace) -> int:
         print(_describe_request(build_request(args.paths[0], **opts)))
         return 0
 
-    try:
-        client = anthropic.Anthropic(max_retries=4)
-    except anthropic.CredentialsError:
-        print(NO_KEY_MESSAGE, file=sys.stderr)
+    client = _make_client()
+    if client is None:
         return 2
     failures = 0
     total_cost = 0.0
@@ -99,21 +102,133 @@ def cmd_classify(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def _pick_docs(split: str, per_type: int | None) -> list:
+    docs = load_manifest(split)
+    if per_type is None:
+        return docs
+    picked, seen = [], Counter()
+    for d in sorted(docs, key=lambda d: d.id):
+        if seen[d.label] < per_type:
+            picked.append(d)
+            seen[d.label] += 1
+    return picked
+
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    from docclass import evaluate
+
+    if args.model not in PRICES:
+        print(f"unknown model {args.model}; known: {', '.join(PRICES)}", file=sys.stderr)
+        return 2
+    config = evaluate.RunConfig(
+        split=args.split,
+        model=args.model,
+        effort=args.effort,
+        fewshot=args.fewshot,
+        max_edge=args.max_edge,
+    )
+    name = args.name or config.default_name() + (f"-n{args.per_type}" if args.per_type else "")
+    run_dir = evaluate.RUNS_DIR / name
+    docs = _pick_docs(args.split, args.per_type)
+    pred_path = run_dir / "predictions.jsonl"
+    done = {r["id"] for r in evaluate.load_done(pred_path)} if pred_path.exists() else set()
+    todo = [d for d in docs if d.id not in done]
+
+    est = evaluate.estimate_cost(config, todo) if todo else {"docs": 0, "usd": 0.0}
+    print(f"run: {run_dir.relative_to(evaluate.ROOT)}")
+    print(f"{len(docs)} docs in {args.split}, {len(done)} already done, {len(todo)} to classify")
+    if todo:
+        print(f"estimated cost: ~${est['usd']:.2f} (rough; actual usage is recorded per call)")
+        if not args.yes:
+            if not sys.stdin.isatty():
+                print("re-run with --yes to confirm spending", file=sys.stderr)
+                return 2
+            if input("proceed? [y/N] ").strip().lower() != "y":
+                return 1
+        client = _make_client()
+        if client is None:
+            return 2
+        count = len(done)
+
+        def progress(row: dict) -> None:
+            nonlocal count
+            count += 1
+            mark = "ok" if row["pred"] == row["true"] else ("ERR" if row["pred"] is None else "x")
+            print(f"  [{count}/{len(docs)}] {row['id']}: {row['pred']} ({mark})", flush=True)
+
+        try:
+            rows = evaluate.run_eval(
+                client, config, docs, run_dir, workers=args.workers, on_result=progress
+            )
+        except (anthropic.AuthenticationError, anthropic.CredentialsError):
+            print(NO_KEY_MESSAGE, file=sys.stderr)
+            return 2
+    else:
+        rows = evaluate.load_done(pred_path)
+
+    if not rows:
+        print("nothing to score")
+        return 1
+    m = evaluate.write_outputs(run_dir, config, rows)
+    print(
+        f"\naccuracy {m['accuracy']:.1%}  macro F1 {m['macro_f1']:.3f}  "
+        f"ECE {m['calibration']['ece']:.3f}  cost ${m['cost']['total_usd']:.4f}  "
+        f"errors {m['errors']}"
+    )
+    print(f"report: {(run_dir / 'report.md').relative_to(evaluate.ROOT)}")
+    return 0
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    from docclass import evaluate
+
+    dirs = [Path(p) for p in args.runs]
+    missing = [str(d) for d in dirs if not (d / "metrics.json").exists()]
+    if missing:
+        print(f"no metrics.json in: {', '.join(missing)}", file=sys.stderr)
+        return 2
+    print(evaluate.compare(dirs))
+    return 0
+
+
+def _make_client() -> anthropic.Anthropic | None:
+    try:
+        return anthropic.Anthropic(max_retries=4)
+    except anthropic.CredentialsError:
+        print(NO_KEY_MESSAGE, file=sys.stderr)
+        return None
+
+
+def _add_model_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--model", default=DEFAULT_MODEL)
+    p.add_argument("--effort", default=DEFAULT_EFFORT, choices=EFFORTS)
+    p.add_argument("--fewshot", type=int, default=1, metavar="K", help="examples per type (0-3)")
+    p.add_argument("--max-edge", type=int, default=DEFAULT_MAX_EDGE, help="image long edge, px")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="docclass")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("classify", help="classify one or more document images")
     p.add_argument("paths", nargs="+", help="image files")
-    p.add_argument("--model", default=DEFAULT_MODEL)
-    p.add_argument(
-        "--effort", default=DEFAULT_EFFORT, choices=["low", "medium", "high", "xhigh", "max"]
-    )
-    p.add_argument("--fewshot", type=int, default=1, metavar="K", help="examples per type (0-3)")
-    p.add_argument("--max-edge", type=int, default=DEFAULT_MAX_EDGE, help="image long edge, px")
+    _add_model_args(p)
     p.add_argument("--json", action="store_true", help="one JSON object per line")
     p.add_argument("--dry-run", action="store_true", help="print the request instead of sending")
     p.set_defaults(func=cmd_classify)
+
+    p = sub.add_parser("eval", help="score the classifier on a labeled split")
+    p.add_argument("--split", default="dev", choices=["dev", "test"])
+    _add_model_args(p)
+    p.add_argument("--per-type", type=int, metavar="N", help="only the first N docs of each type")
+    p.add_argument("--name", help="run name (default built from the settings)")
+    p.add_argument("--workers", type=int, default=4, help="parallel requests")
+    p.add_argument("--yes", action="store_true", help="skip the cost confirmation")
+    p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("compare", help="compare finished eval runs")
+    p.add_argument("runs", nargs="+", help="run directories, e.g. runs/dev-*")
+    p.set_defaults(func=cmd_compare)
 
     args = parser.parse_args(argv)
     return args.func(args)

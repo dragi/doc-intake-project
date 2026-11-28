@@ -46,6 +46,29 @@ Each document is classified in one Claude call (`claude-opus-5-5` by default; `-
 - **Cost tracking:** every call records tokens (including cache reads and writes), latency and dollar cost.
 - **Refusal fallback:** on models that support it, a refused request is retried server-side on a fallback model instead of failing.
 
+## Evaluation
+
+```bash
+docclass eval --split dev --model claude-haiku-5-5 --fewshot 1   # one experiment
+docclass eval --split dev --per-type 2                            # quick 18-doc smoke test
+bash scripts/experiments.sh                                       # the full dev sweep
+docclass compare runs/dev-*                                       # side-by-side table
+```
+
+Each run prints a cost estimate and asks before spending. Results go to `runs/<name>/`: every prediction as it arrives (`predictions.jsonl`), the scores (`metrics.json`), and a readable `report.md`. An interrupted run picks up where it stopped and only retries documents that failed.
+
+What gets measured:
+
+| Metric | Why it matters here |
+|---|---|
+| Accuracy, per-type precision / recall / F1, macro F1 | Overall quality, and which types are weak |
+| Confusion matrix and top confusions | Which types get mixed up (invoice vs. receipt, memo vs. letter) |
+| Calibration error (ECE) | Whether a stated 0.9 confidence really means right 90% of the time. The escalation step trusts these numbers. |
+| Auto-accept curve | For each confidence threshold, the share of documents accepted automatically and how accurate those are. This is how the escalation threshold gets chosen. |
+| Cost per document, cache read share, p50 / p95 latency | What it costs to run, and proof the prompt cache is working |
+
+The dev split (90 docs) is for choosing settings; the test split (225 docs) is run once with the chosen settings to produce the reported numbers.
+
 ## Tests
 
 ```bash
