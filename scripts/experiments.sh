@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Classifier experiments on the dev split. Estimated total: about $7.
+# Classifier and extraction experiments on the dev split. Estimated total: about $8.
 # Each run resumes if interrupted, so rerunning this script only pays for what's missing.
 set -euo pipefail
 
@@ -20,3 +20,9 @@ run --model claude-haiku-5-5 --fewshot 3
 run --model claude-opus-5-5 --fewshot 1 --effort medium
 
 docclass compare runs/dev-*
+
+# 4. Field extraction on the labeled receipts
+extract() { docclass eval-extract --split dev --yes "$@"; }
+extract --model claude-opus-5-5
+extract --model claude-opus-5-5 --effort medium
+extract --model claude-haiku-5-5

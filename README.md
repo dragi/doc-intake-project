@@ -46,6 +46,29 @@ Each document is classified in one Claude call (`claude-opus-5-5` by default; `-
 - **Cost tracking:** every call records tokens (including cache reads and writes), latency and dollar cost.
 - **Refusal fallback:** on models that support it, a refused request is retried server-side on a fallback model instead of failing.
 
+## Extract fields and run the pipeline
+
+```bash
+docclass extract data/docs/sroie-0000.png --type receipt      # fields as JSON
+docclass extract data/docs/sroie-0000.png --type receipt --dry-run   # show the schema
+docclass process data/docs/*.png > results.jsonl              # classify, then extract
+```
+
+Each document type has its own Pydantic schema (invoice: vendor, number, dates, totals, line items; receipt: company, address, date, total; memo: sender, recipients, subject; and so on). Every field is required but nullable, so the model must address each one and say `null` when a field isn't on the page, rather than leaving it out or inventing a value. Dates come back as ISO dates and amounts as numbers.
+
+Extraction sends images at up to 2576 px, the most current models accept, because it has to read small print that classification doesn't need.
+
+`docclass process` runs the pipeline:
+
+```
+document ──▶ classify ──▶ confidence ≥ threshold? ──yes──▶ extract ──▶ "auto"
+                                   │no
+                                   ▼
+                            "needs_review"
+```
+
+Low-confidence documents aren't extracted, so no money is spent extracting the wrong fields for a misclassified document. The escalation agent (next milestone) handles them.
+
 ## Evaluation
 
 ```bash
@@ -66,6 +89,18 @@ What gets measured:
 | Calibration error (ECE) | Whether a stated 0.9 confidence really means right 90% of the time. The escalation step trusts these numbers. |
 | Auto-accept curve | For each confidence threshold, the share of documents accepted automatically and how accurate those are. This is how the escalation threshold gets chosen. |
 | Cost per document, cache read share, p50 / p95 latency | What it costs to run, and proof the prompt cache is working |
+
+### Extraction
+
+```bash
+docclass eval-extract --split dev
+```
+
+SROIE receipts come with labeled company, address, date and total, so extraction is scored against them. The extractor is told the true document type, which keeps classification mistakes out of these numbers. Values are compared by meaning, not by formatting: `21/05/2017` matches `2017-05-21` and `RM 108.00` matches `108.0`. Company and address must match after ignoring case, punctuation and spacing; a similarity score shows how close the misses were. The report lists every miss next to the ground truth.
+
+The other types have no public ground truth, so their extraction is checked by hand.
+
+### Splits
 
 The dev split (90 docs) is for choosing settings; the test split (225 docs) is run once with the chosen settings to produce the reported numbers.
 

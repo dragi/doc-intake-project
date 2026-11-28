@@ -25,8 +25,12 @@ from docclass.classifier import (
     select_fewshot,
 )
 from docclass.data import load_manifest
+from docclass.extraction import EXTRACT_MAX_EDGE
 from docclass.images import DEFAULT_MAX_EDGE
+from docclass.pipeline import DEFAULT_THRESHOLD
 from docclass.pricing import PRICES
+from docclass.runner import load_done
+from docclass.taxonomy import DocType
 
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 
@@ -131,20 +135,16 @@ def cmd_eval(args: argparse.Namespace) -> int:
     run_dir = evaluate.RUNS_DIR / name
     docs = _pick_docs(args.split, args.per_type)
     pred_path = run_dir / "predictions.jsonl"
-    done = {r["id"] for r in evaluate.load_done(pred_path)} if pred_path.exists() else set()
+    done = {r["id"] for r in load_done(pred_path)} if pred_path.exists() else set()
     todo = [d for d in docs if d.id not in done]
 
     est = evaluate.estimate_cost(config, todo) if todo else {"docs": 0, "usd": 0.0}
     print(f"run: {run_dir.relative_to(evaluate.ROOT)}")
     print(f"{len(docs)} docs in {args.split}, {len(done)} already done, {len(todo)} to classify")
     if todo:
-        print(f"estimated cost: ~${est['usd']:.2f} (rough; actual usage is recorded per call)")
-        if not args.yes:
-            if not sys.stdin.isatty():
-                print("re-run with --yes to confirm spending", file=sys.stderr)
-                return 2
-            if input("proceed? [y/N] ").strip().lower() != "y":
-                return 1
+        abort = _confirm_spend(est["usd"], args.yes)
+        if abort is not None:
+            return abort
         client = _make_client()
         if client is None:
             return 2
@@ -164,7 +164,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
             print(NO_KEY_MESSAGE, file=sys.stderr)
             return 2
     else:
-        rows = evaluate.load_done(pred_path)
+        rows = load_done(pred_path)
 
     if not rows:
         print("nothing to score")
@@ -189,6 +189,130 @@ def cmd_compare(args: argparse.Namespace) -> int:
         return 2
     print(evaluate.compare(dirs))
     return 0
+
+
+def cmd_extract(args: argparse.Namespace) -> int:
+    from docclass import extraction
+
+    if not Path(args.path).is_file():
+        print(f"file not found: {args.path}", file=sys.stderr)
+        return 2
+    doc_type = DocType(args.type)
+    opts = dict(model=args.model, effort=args.effort, max_edge=args.max_edge)
+    if args.dry_run:
+        request = extraction.build_request(args.path, doc_type, **opts)
+        print(f"model: {request['model']}, effort: {args.effort}, schema: {doc_type.value}")
+        print(json.dumps(request["output_format"].model_json_schema(), indent=2))
+        return 0
+    client = _make_client()
+    if client is None:
+        return 2
+    try:
+        e = extraction.extract(client, args.path, doc_type, **opts)
+    except (anthropic.AuthenticationError, anthropic.CredentialsError):
+        print(NO_KEY_MESSAGE, file=sys.stderr)
+        return 2
+    except (ClassificationError, anthropic.APIError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+    print(json.dumps(e.fields.model_dump(mode="json"), indent=2))
+    print(f"${e.cost_usd or 0:.4f}, {e.latency_s:.1f}s", file=sys.stderr)
+    return 0
+
+
+def cmd_process(args: argparse.Namespace) -> int:
+    from docclass import pipeline
+
+    missing = [p for p in args.paths if not Path(p).is_file()]
+    if missing:
+        print(f"file not found: {', '.join(missing)}", file=sys.stderr)
+        return 2
+    client = _make_client()
+    if client is None:
+        return 2
+    fewshot = select_fewshot(args.fewshot)
+    errors = 0
+    for path in args.paths:
+        try:
+            r = pipeline.process(
+                client, path, threshold=args.threshold, model=args.model, fewshot=fewshot
+            )
+        except (anthropic.AuthenticationError, anthropic.CredentialsError):
+            print(NO_KEY_MESSAGE, file=sys.stderr)
+            return 2
+        errors += r.status == "error"
+        print(json.dumps(r.to_dict()))
+    return 1 if errors else 0
+
+
+def cmd_eval_extract(args: argparse.Namespace) -> int:
+    from docclass import extract_eval
+
+    if args.model not in PRICES:
+        print(f"unknown model {args.model}; known: {', '.join(PRICES)}", file=sys.stderr)
+        return 2
+    config = extract_eval.ExtractConfig(
+        split=args.split, model=args.model, effort=args.effort, max_edge=args.max_edge
+    )
+    run_dir = extract_eval.RUNS_DIR / (args.name or config.default_name())
+    docs = extract_eval.labeled_docs(load_manifest(args.split))
+    pred_path = run_dir / "predictions.jsonl"
+    done = {r["id"] for r in load_done(pred_path)}
+    todo = [d for d in docs if d.id not in done]
+
+    print(f"run: {run_dir.relative_to(extract_eval.ROOT)}")
+    print(f"{len(docs)} labeled receipts in {args.split}, {len(done)} done, {len(todo)} to extract")
+    if todo:
+        abort = _confirm_spend(extract_eval.estimate_cost(config, todo)["usd"], args.yes)
+        if abort is not None:
+            return abort
+        client = _make_client()
+        if client is None:
+            return 2
+
+        def progress(row: dict) -> None:
+            if row.get("error"):
+                print(f"  {row['id']}: ERROR {row['error']}", flush=True)
+            else:
+                marks = " ".join(
+                    f"{k}={'ok' if v else 'x'}" for k, v in row["score"]["correct"].items()
+                )
+                print(f"  {row['id']}: {marks}", flush=True)
+
+        try:
+            rows = extract_eval.run_extract_eval(
+                client, config, docs, run_dir, workers=args.workers, on_result=progress
+            )
+        except (anthropic.AuthenticationError, anthropic.CredentialsError):
+            print(NO_KEY_MESSAGE, file=sys.stderr)
+            return 2
+    else:
+        rows = load_done(pred_path)
+    if not rows:
+        print("nothing to score")
+        return 1
+    m = extract_eval.write_outputs(run_dir, config, rows)
+    fields = "  ".join(
+        f"{k} {v['accuracy']:.0%}" for k, v in m["fields"].items() if v["accuracy"] is not None
+    )
+    print(
+        f"\nall fields right {m['all_correct']:.1%}   {fields}   cost ${m['cost']['total_usd']:.4f}"
+    )
+    print(f"report: {(run_dir / 'report.md').relative_to(extract_eval.ROOT)}")
+    return 0
+
+
+def _confirm_spend(usd: float, yes: bool) -> int | None:
+    """Show the estimate and ask. Returns an exit code to stop with, or None to go ahead."""
+    print(f"estimated cost: ~${usd:.2f} (rough; actual usage is recorded per call)")
+    if yes:
+        return None
+    if not sys.stdin.isatty():
+        print("re-run with --yes to confirm spending", file=sys.stderr)
+        return 2
+    if input("proceed? [y/N] ").strip().lower() != "y":
+        return 1
+    return None
 
 
 def _make_client() -> anthropic.Anthropic | None:
@@ -225,6 +349,34 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--workers", type=int, default=4, help="parallel requests")
     p.add_argument("--yes", action="store_true", help="skip the cost confirmation")
     p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("extract", help="extract fields from a document of a known type")
+    p.add_argument("path")
+    p.add_argument("--type", required=True, choices=[t.value for t in DocType])
+    p.add_argument("--model", default=DEFAULT_MODEL)
+    p.add_argument("--effort", default=DEFAULT_EFFORT, choices=EFFORTS)
+    p.add_argument("--max-edge", type=int, default=EXTRACT_MAX_EDGE, help="image long edge, px")
+    p.add_argument("--dry-run", action="store_true", help="print the schema instead of sending")
+    p.set_defaults(func=cmd_extract)
+
+    p = sub.add_parser("process", help="run the full pipeline: classify, then extract")
+    p.add_argument("paths", nargs="+")
+    p.add_argument("--model", default=DEFAULT_MODEL)
+    p.add_argument("--fewshot", type=int, default=1, metavar="K")
+    p.add_argument(
+        "--threshold", type=float, default=DEFAULT_THRESHOLD, help="min confidence to auto-accept"
+    )
+    p.set_defaults(func=cmd_process)
+
+    p = sub.add_parser("eval-extract", help="score field extraction on labeled receipts")
+    p.add_argument("--split", default="dev", choices=["dev", "test"])
+    p.add_argument("--model", default=DEFAULT_MODEL)
+    p.add_argument("--effort", default=DEFAULT_EFFORT, choices=EFFORTS)
+    p.add_argument("--max-edge", type=int, default=EXTRACT_MAX_EDGE, help="image long edge, px")
+    p.add_argument("--name", help="run name (default built from the settings)")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--yes", action="store_true", help="skip the cost confirmation")
+    p.set_defaults(func=cmd_eval_extract)
 
     p = sub.add_parser("compare", help="compare finished eval runs")
     p.add_argument("runs", nargs="+", help="run directories, e.g. runs/dev-*")

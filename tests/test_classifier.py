@@ -1,12 +1,12 @@
 import pytest
 
 from docclass.classifier import (
-    FALLBACK_BETA,
     ClassificationError,
     build_request,
     classify,
     select_fewshot,
 )
+from docclass.llm import FALLBACK_BETA
 from docclass.taxonomy import DocType
 from tests.conftest import message_json
 

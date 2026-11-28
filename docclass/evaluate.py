@@ -14,9 +14,7 @@ from __future__ import annotations
 
 import json
 import math
-import threading
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -34,6 +32,7 @@ from docclass.classifier import (
 )
 from docclass.config import ROOT
 from docclass.pricing import PRICES
+from docclass.runner import run_resumable
 from docclass.schemas import DocumentRecord
 from docclass.taxonomy import DocType
 
@@ -103,14 +102,6 @@ def _row(record: DocumentRecord, c=None, error: str | None = None) -> dict:
     return row
 
 
-def load_done(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    with open(path) as f:
-        rows = [json.loads(line) for line in f if line.strip()]
-    return [r for r in rows if r.get("pred") is not None]
-
-
 def run_eval(
     client: anthropic.Anthropic,
     config: RunConfig,
@@ -121,29 +112,7 @@ def run_eval(
     on_result: Callable[[dict], None] | None = None,
 ) -> list[dict]:
     """Classify every document not already done in run_dir. Returns all rows."""
-    run_dir.mkdir(parents=True, exist_ok=True)
-    config_path = run_dir / "config.json"
-    if config_path.exists():
-        saved = json.loads(config_path.read_text())
-        if saved != asdict(config):
-            raise ValueError(
-                f"{run_dir} was run with a different config; pick another --name.\n"
-                f"saved: {saved}\nnow:   {asdict(config)}"
-            )
-    config_path.write_text(json.dumps(asdict(config), indent=2) + "\n")
-
-    pred_path = run_dir / "predictions.jsonl"
-    done = load_done(pred_path)
-    done_ids = {r["id"] for r in done}
-    # Rewrite without old failures so they're retried cleanly.
-    with open(pred_path, "w") as f:
-        for r in done:
-            f.write(json.dumps(r) + "\n")
-
-    pending = [d for d in docs if d.id not in done_ids]
     fewshot = select_fewshot(config.fewshot)
-    lock = threading.Lock()
-    rows = list(done)
 
     def work(record: DocumentRecord) -> dict:
         try:
@@ -155,24 +124,11 @@ def run_eval(
                 fewshot=fewshot,
                 max_edge=config.max_edge,
             )
-            row = _row(record, c)
+            return _row(record, c)
         except (ClassificationError, anthropic.APIError) as e:
-            row = _row(record, error=str(e))
-        with lock:
-            rows.append(row)
-            with open(pred_path, "a") as f:
-                f.write(json.dumps(row) + "\n")
-        if on_result:
-            on_result(row)
-        return row
+            return _row(record, error=str(e))
 
-    if pending:
-        # The first call writes the prompt cache; parallel calls before it would all miss.
-        work(pending[0])
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            for future in as_completed([pool.submit(work, d) for d in pending[1:]]):
-                future.result()
-    return rows
+    return run_resumable(asdict(config), docs, run_dir, work, workers=workers, on_result=on_result)
 
 
 # ---------------------------------------------------------------- scoring

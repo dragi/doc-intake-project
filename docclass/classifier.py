@@ -13,15 +13,14 @@ ClassificationResult.
 
 from __future__ import annotations
 
-import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 import anthropic
 
 from docclass.data import load_manifest
 from docclass.images import DEFAULT_MAX_EDGE, image_block
-from docclass.pricing import cost_usd
+from docclass.llm import ModelCallError, parse_call, with_fallback
 from docclass.schemas import ClassificationResult, DocumentRecord
 from docclass.taxonomy import DocType, taxonomy_prompt
 
@@ -31,10 +30,6 @@ FEWSHOT_MAX_EDGE = 1024  # examples only need to show layout, so they're sent sm
 
 # Bump when the prompt changes, so saved results can be traced to the prompt that made them.
 PROMPT_VERSION = "v1"
-
-# Models that accept server-side refusal fallbacks. Haiku 5.5 has none.
-FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"}
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 SYSTEM_PROMPT = f"""\
 You classify scanned documents arriving in a company's back-office intake queue, so each \
@@ -62,8 +57,7 @@ an honest low score is more useful than a confident guess.\
 INSTRUCTION = "Classify this document."
 
 
-class ClassificationError(Exception):
-    """The model returned no usable classification (refusal or truncated output)."""
+ClassificationError = ModelCallError  # kept as the name callers catch
 
 
 @dataclass
@@ -124,10 +118,7 @@ def build_request(
         "output_format": ClassificationResult,
         "output_config": {"effort": effort},
     }
-    if model in FALLBACK_MODELS:
-        request["betas"] = [FALLBACK_BETA]
-        request["fallbacks"] = "default"
-    return request
+    return with_fallback(request)
 
 
 def classify(
@@ -142,32 +133,5 @@ def classify(
     request = build_request(
         image_path, model=model, effort=effort, fewshot=fewshot, max_edge=max_edge
     )
-    start = time.perf_counter()
-    response = client.beta.messages.parse(**request)
-    latency = time.perf_counter() - start
-
-    if response.stop_reason == "refusal":
-        category = getattr(response.stop_details, "category", None)
-        raise ClassificationError(f"model declined to classify (category: {category})")
-    if response.stop_reason == "max_tokens":
-        raise ClassificationError("output was cut off at max_tokens")
-    if response.parsed_output is None:
-        raise ClassificationError(f"no parsed output (stop_reason={response.stop_reason})")
-
-    usage = response.usage
-    served_by = response.model
-    cache_write = usage.cache_creation_input_tokens or 0
-    cache_read = usage.cache_read_input_tokens or 0
-    return Classification(
-        result=response.parsed_output,
-        model=served_by,
-        input_tokens=usage.input_tokens,
-        output_tokens=usage.output_tokens,
-        cache_write_tokens=cache_write,
-        cache_read_tokens=cache_read,
-        latency_s=latency,
-        cost_usd=cost_usd(
-            served_by, usage.input_tokens, usage.output_tokens, cache_write, cache_read
-        ),
-        request_id=getattr(response, "_request_id", None),
-    )
+    result, stats = parse_call(client, request)
+    return Classification(result=result, **asdict(stats))
