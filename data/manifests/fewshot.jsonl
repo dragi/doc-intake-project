@@ -1,0 +1,27 @@
+{"id":"rvl-train-0501","split":"fewshot","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0501.png"}
+{"id":"rvl-train-0507","split":"fewshot","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0507.png"}
+{"id":"rvl-train-0540","split":"fewshot","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0540.png"}
+{"id":"rvl-train-0107","split":"fewshot","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0107.png"}
+{"id":"rvl-train-0124","split":"fewshot","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0124.png"}
+{"id":"rvl-train-0134","split":"fewshot","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0134.png"}
+{"id":"rvl-train-0063","split":"fewshot","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0063.png"}
+{"id":"rvl-train-0086","split":"fewshot","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0086.png"}
+{"id":"rvl-train-0095","split":"fewshot","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0095.png"}
+{"id":"rvl-train-0550","split":"fewshot","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0550.png"}
+{"id":"rvl-train-0560","split":"fewshot","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0560.png"}
+{"id":"rvl-train-0579","split":"fewshot","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0579.png"}
+{"id":"rvl-train-0028","split":"fewshot","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0028.png"}
+{"id":"rvl-train-0033","split":"fewshot","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0033.png"}
+{"id":"rvl-train-0049","split":"fewshot","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0049.png"}
+{"id":"rvl-train-0756","split":"fewshot","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0756.png"}
+{"id":"rvl-train-0771","split":"fewshot","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0771.png"}
+{"id":"rvl-train-0796","split":"fewshot","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0796.png"}
+{"id":"rvl-train-0247","split":"fewshot","label":"other","source":"rvl_cdip","source_label":"advertisement","path":"data/docs/rvl-train-0247.png"}
+{"id":"rvl-train-0432","split":"fewshot","label":"other","source":"rvl_cdip","source_label":"file folder","path":"data/docs/rvl-train-0432.png"}
+{"id":"rvl-train-0485","split":"fewshot","label":"other","source":"rvl_cdip","source_label":"news article","path":"data/docs/rvl-train-0485.png"}
+{"id":"sroie-0171","split":"fewshot","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0171.png","fields":{"company":"YONG CEN ENTERPRISE","date":"21/05/2017","address":"9, JALAN SUBANG JASA 3, 40150 SHAH ALAM, SELANGOR.","total":"108.00"}}
+{"id":"sroie-0198","split":"fewshot","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0198.png","fields":{"company":"PINGHWAI TRADING SDN BHD","date":"22/08/2017","address":"NO.2, JALAN METRO PERDANA TIMUR 11. KEPONG ENTERPRENUERS PARK, OFF JALAN KEPONG. 52100 KUALA LUMPUR.","total":"393.00"}}
+{"id":"sroie-0279","split":"fewshot","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0279.png","fields":{"company":"UNIHAKKA INTERNATIONAL SDN BHD","date":"06 MAY 2018","address":"12, JALAN TAMPOI 7/4,KAWASAN PERINDUSTRIAN TAMPOI,81200 JOHOR BAHRU,JOHOR","total":"$7.30"}}
+{"id":"rvl-train-0714","split":"fewshot","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0714.png"}
+{"id":"rvl-train-0717","split":"fewshot","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0717.png"}
+{"id":"rvl-train-0731","split":"fewshot","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0731.png"}

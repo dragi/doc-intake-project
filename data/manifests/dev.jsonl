@@ -1,0 +1,90 @@
+{"id":"rvl-train-0502","split":"dev","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0502.png"}
+{"id":"rvl-train-0505","split":"dev","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0505.png"}
+{"id":"rvl-train-0506","split":"dev","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0506.png"}
+{"id":"rvl-train-0508","split":"dev","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0508.png"}
+{"id":"rvl-train-0514","split":"dev","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0514.png"}
+{"id":"rvl-train-0515","split":"dev","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0515.png"}
+{"id":"rvl-train-0517","split":"dev","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0517.png"}
+{"id":"rvl-train-0527","split":"dev","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0527.png"}
+{"id":"rvl-train-0534","split":"dev","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0534.png"}
+{"id":"rvl-train-0537","split":"dev","label":"budget","source":"rvl_cdip","source_label":"budget","path":"data/docs/rvl-train-0537.png"}
+{"id":"rvl-train-0102","split":"dev","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0102.png"}
+{"id":"rvl-train-0104","split":"dev","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0104.png"}
+{"id":"rvl-train-0105","split":"dev","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0105.png"}
+{"id":"rvl-train-0112","split":"dev","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0112.png"}
+{"id":"rvl-train-0118","split":"dev","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0118.png"}
+{"id":"rvl-train-0123","split":"dev","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0123.png"}
+{"id":"rvl-train-0135","split":"dev","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0135.png"}
+{"id":"rvl-train-0136","split":"dev","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0136.png"}
+{"id":"rvl-train-0139","split":"dev","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0139.png"}
+{"id":"rvl-train-0140","split":"dev","label":"email","source":"rvl_cdip","source_label":"email","path":"data/docs/rvl-train-0140.png"}
+{"id":"rvl-train-0058","split":"dev","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0058.png"}
+{"id":"rvl-train-0059","split":"dev","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0059.png"}
+{"id":"rvl-train-0066","split":"dev","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0066.png"}
+{"id":"rvl-train-0070","split":"dev","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0070.png"}
+{"id":"rvl-train-0075","split":"dev","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0075.png"}
+{"id":"rvl-train-0079","split":"dev","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0079.png"}
+{"id":"rvl-train-0081","split":"dev","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0081.png"}
+{"id":"rvl-train-0091","split":"dev","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0091.png"}
+{"id":"rvl-train-0094","split":"dev","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0094.png"}
+{"id":"rvl-train-0099","split":"dev","label":"form","source":"rvl_cdip","source_label":"form","path":"data/docs/rvl-train-0099.png"}
+{"id":"rvl-train-0556","split":"dev","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0556.png"}
+{"id":"rvl-train-0561","split":"dev","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0561.png"}
+{"id":"rvl-train-0562","split":"dev","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0562.png"}
+{"id":"rvl-train-0566","split":"dev","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0566.png"}
+{"id":"rvl-train-0569","split":"dev","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0569.png"}
+{"id":"rvl-train-0582","split":"dev","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0582.png"}
+{"id":"rvl-train-0590","split":"dev","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0590.png"}
+{"id":"rvl-train-0592","split":"dev","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0592.png"}
+{"id":"rvl-train-0594","split":"dev","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0594.png"}
+{"id":"rvl-train-0596","split":"dev","label":"invoice","source":"rvl_cdip","source_label":"invoice","path":"data/docs/rvl-train-0596.png"}
+{"id":"rvl-train-0001","split":"dev","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0001.png"}
+{"id":"rvl-train-0004","split":"dev","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0004.png"}
+{"id":"rvl-train-0007","split":"dev","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0007.png"}
+{"id":"rvl-train-0014","split":"dev","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0014.png"}
+{"id":"rvl-train-0015","split":"dev","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0015.png"}
+{"id":"rvl-train-0021","split":"dev","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0021.png"}
+{"id":"rvl-train-0035","split":"dev","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0035.png"}
+{"id":"rvl-train-0037","split":"dev","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0037.png"}
+{"id":"rvl-train-0040","split":"dev","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0040.png"}
+{"id":"rvl-train-0044","split":"dev","label":"letter","source":"rvl_cdip","source_label":"letter","path":"data/docs/rvl-train-0044.png"}
+{"id":"rvl-train-0758","split":"dev","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0758.png"}
+{"id":"rvl-train-0761","split":"dev","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0761.png"}
+{"id":"rvl-train-0762","split":"dev","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0762.png"}
+{"id":"rvl-train-0765","split":"dev","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0765.png"}
+{"id":"rvl-train-0767","split":"dev","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0767.png"}
+{"id":"rvl-train-0777","split":"dev","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0777.png"}
+{"id":"rvl-train-0778","split":"dev","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0778.png"}
+{"id":"rvl-train-0779","split":"dev","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0779.png"}
+{"id":"rvl-train-0784","split":"dev","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0784.png"}
+{"id":"rvl-train-0795","split":"dev","label":"memo","source":"rvl_cdip","source_label":"memo","path":"data/docs/rvl-train-0795.png"}
+{"id":"rvl-train-0220","split":"dev","label":"other","source":"rvl_cdip","source_label":"advertisement","path":"data/docs/rvl-train-0220.png"}
+{"id":"rvl-train-0269","split":"dev","label":"other","source":"rvl_cdip","source_label":"scientific report","path":"data/docs/rvl-train-0269.png"}
+{"id":"rvl-train-0293","split":"dev","label":"other","source":"rvl_cdip","source_label":"scientific report","path":"data/docs/rvl-train-0293.png"}
+{"id":"rvl-train-0304","split":"dev","label":"other","source":"rvl_cdip","source_label":"scientific publication","path":"data/docs/rvl-train-0304.png"}
+{"id":"rvl-train-0342","split":"dev","label":"other","source":"rvl_cdip","source_label":"scientific publication","path":"data/docs/rvl-train-0342.png"}
+{"id":"rvl-train-0360","split":"dev","label":"other","source":"rvl_cdip","source_label":"specification","path":"data/docs/rvl-train-0360.png"}
+{"id":"rvl-train-0416","split":"dev","label":"other","source":"rvl_cdip","source_label":"file folder","path":"data/docs/rvl-train-0416.png"}
+{"id":"rvl-train-0495","split":"dev","label":"other","source":"rvl_cdip","source_label":"news article","path":"data/docs/rvl-train-0495.png"}
+{"id":"rvl-train-0602","split":"dev","label":"other","source":"rvl_cdip","source_label":"presentation","path":"data/docs/rvl-train-0602.png"}
+{"id":"rvl-train-0624","split":"dev","label":"other","source":"rvl_cdip","source_label":"presentation","path":"data/docs/rvl-train-0624.png"}
+{"id":"sroie-0006","split":"dev","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0006.png","fields":{"company":"CROSS CHANNEL NETWORK SDN. BHD.","date":"29/01/2018","address":"47, JALAN MERANTI 1, SEK. 3, BANDAR UTAMA BATANG KALI, 44300 BATANG KALI, SELANGOR.","total":"6.35"}}
+{"id":"sroie-0031","split":"dev","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0031.png","fields":{"company":"BENS INDEPENDENT GROCER SDN. BHD","date":"09/03/18","address":"LOT 6, JALAN BATAI, PLAZA BATAI, DAMANSARA HEIGHTS 50490, KUALA LUMPUR","total":"133.70"}}
+{"id":"sroie-0055","split":"dev","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0055.png","fields":{"company":"PREMIO STATIONERY SDN BHD","date":"20/03/2018","address":"NO 57, JALAN SS 3/29, 47300 PETALING JAYA, SELANGOR","total":"13.40"}}
+{"id":"sroie-0084","split":"dev","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0084.png","fields":{"company":"RESTORAN WAN SHENG","date":"10-03-2018","address":"NO.2, JALAN TEMENGGUNG 19/9, SEKSYEN 9, BANDAR MAHKOTA CHERAS, 43200 CHERAS, SELANGOR","total":"7.20"}}
+{"id":"sroie-0100","split":"dev","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0100.png","fields":{"company":"KEDAI PAPAN YEW CHUAN","date":"07/03/2018","address":"LOT 276 JALAN BANTING 43800 DENGKIL, SELANGOR.","total":"91.16"}}
+{"id":"sroie-0104","split":"dev","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0104.png","fields":{"company":"KEDAI PAPAN YEW CHUAN","date":"02/04/2018","address":"LOT 276 JALAN BANTING 43800 DENGKIL, SELANGOR.","total":"270.30"}}
+{"id":"sroie-0180","split":"dev","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0180.png","fields":{"company":"UNIHAKKA INTERNATIONAL SDN BHD","date":"06 APR 2018","address":"12, JALAN TAMPOI 7/4,KAWASAN PERINDUSTRIAN TAMPOI,81200 JOHOR BAHRU,JOHOR","total":"$7.60"}}
+{"id":"sroie-0181","split":"dev","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0181.png","fields":{"company":"BHPETROL PERMAS JAYA 2","date":"03-04-2018","address":"LOT PTD 101051 JALAN PERMAS 10/10 81750 MASAI, JOHOR","total":"50.00"}}
+{"id":"sroie-0217","split":"dev","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0217.png","fields":{"company":"GARDENIA BAKERIES (KL) SDN BHD","date":"06/09/2017","address":"LOT 3, JALAN PELABUR 23/1, 40300 SHAH ALAM, SELANGOR","total":"62.82"}}
+{"id":"sroie-0251","split":"dev","label":"receipt","source":"sroie","source_label":"receipt","path":"data/docs/sroie-0251.png","fields":{"company":"MR. D.I.Y. (M) SDN BHD","date":"06-05-16","address":"LOT 1851-A & 1851-B, JALAN KPB 6, KAWASAN PERINDUSTRIAN BALAKONG, 43300 SERI KEMBANGAN, SELANGOR","total":"RM 26.70"}}
+{"id":"rvl-train-0701","split":"dev","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0701.png"}
+{"id":"rvl-train-0708","split":"dev","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0708.png"}
+{"id":"rvl-train-0710","split":"dev","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0710.png"}
+{"id":"rvl-train-0721","split":"dev","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0721.png"}
+{"id":"rvl-train-0724","split":"dev","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0724.png"}
+{"id":"rvl-train-0725","split":"dev","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0725.png"}
+{"id":"rvl-train-0727","split":"dev","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0727.png"}
+{"id":"rvl-train-0729","split":"dev","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0729.png"}
+{"id":"rvl-train-0734","split":"dev","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0734.png"}
+{"id":"rvl-train-0749","split":"dev","label":"resume","source":"rvl_cdip","source_label":"resume","path":"data/docs/rvl-train-0749.png"}

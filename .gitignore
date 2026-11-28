@@ -1,0 +1,21 @@
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# secrets
+.env
+
+# data: raw downloads and extracted images stay local; manifests are committed
+data/raw/
+data/docs/
+
+# local db / outputs
+*.sqlite
+*.db
+runs/
+
+.DS_Store
