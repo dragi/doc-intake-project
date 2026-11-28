@@ -33,9 +33,12 @@ class DocumentRecord(BaseModel):
     )
 
 
+# reasoning comes first on purpose: the model writes fields in schema order, so it
+# names its evidence before committing to a label. The docstring below is sent to the
+# model as the schema description, so it is written for the model.
 class ClassificationResult(BaseModel):
-    """What the classifier returns for one document."""
+    """Classification of one intake document."""
 
-    label: DocType
-    confidence: float = Field(ge=0.0, le=1.0, description="How sure the model is, 0 to 1")
     reasoning: str = Field(description="One or two sentences on the visual cues used")
+    label: DocType
+    confidence: float = Field(ge=0.0, le=1.0, description="Probability the label is correct")

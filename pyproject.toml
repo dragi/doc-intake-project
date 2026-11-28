@@ -9,12 +9,15 @@ description = "Back-office document classification and extraction pipeline built
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "anthropic>=0.70",
+    "anthropic>=2.14,<3",
     "pydantic>=2.8",
     "pillow>=10.4",
     "pyarrow>=17",
     "huggingface_hub>=0.25",
 ]
+
+[project.scripts]
+docclass = "docclass.cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
