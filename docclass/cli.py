@@ -25,6 +25,7 @@ from docclass.classifier import (
     select_fewshot,
 )
 from docclass.data import load_manifest
+from docclass.escalation import DEFAULT_EFFORT as AGENT_EFFORT
 from docclass.extraction import EXTRACT_MAX_EDGE
 from docclass.images import DEFAULT_MAX_EDGE
 from docclass.pipeline import DEFAULT_THRESHOLD
@@ -235,7 +236,13 @@ def cmd_process(args: argparse.Namespace) -> int:
     for path in args.paths:
         try:
             r = pipeline.process(
-                client, path, threshold=args.threshold, model=args.model, fewshot=fewshot
+                client,
+                path,
+                threshold=args.threshold,
+                model=args.model,
+                fewshot=fewshot,
+                escalate=not args.no_escalate,
+                agent_model=args.agent_model,
             )
         except (anthropic.AuthenticationError, anthropic.CredentialsError):
             print(NO_KEY_MESSAGE, file=sys.stderr)
@@ -299,6 +306,105 @@ def cmd_eval_extract(args: argparse.Namespace) -> int:
         f"\nall fields right {m['all_correct']:.1%}   {fields}   cost ${m['cost']['total_usd']:.4f}"
     )
     print(f"report: {(run_dir / 'report.md').relative_to(extract_eval.ROOT)}")
+    return 0
+
+
+def cmd_threshold(args: argparse.Namespace) -> int:
+    from docclass import metrics
+    from docclass.escalate_eval import load_base
+
+    run_dir = Path(args.run)
+    if not (run_dir / "config.json").exists():
+        print(f"not a run directory: {run_dir}", file=sys.stderr)
+        return 2
+    _, rows = load_base(run_dir)
+    if not rows:
+        print("the run has no finished predictions", file=sys.stderr)
+        return 1
+    mrows = [metrics.Row(r["true"], r["pred"], r["confidence"]) for r in rows]
+    print(f"{len(rows)} documents, first-pass accuracy {metrics.accuracy(mrows):.1%}\n")
+    print("threshold  auto-accepted  accuracy  escalated")
+    for c in metrics.coverage_curve(mrows):
+        acc = "n/a" if c["accuracy"] is None else f"{c['accuracy']:.1%}"
+        print(f"{c['threshold']:>9.2f}  {c['coverage']:>13.1%}  {acc:>8}  {c['escalated']:>9}")
+    pick = metrics.pick_threshold(mrows, args.target)
+    if pick is None:
+        print(f"\nno threshold reaches {args.target:.0%} accuracy on the auto-accepted docs")
+        return 1
+    print(
+        f"\npick --threshold {pick['threshold']:g}: auto-accepts {pick['coverage']:.0%} of documents "
+        f"at {pick['accuracy']:.1%} accuracy (target {args.target:.0%}), escalates {pick['escalated']}"
+    )
+    return 0
+
+
+def cmd_eval_escalation(args: argparse.Namespace) -> int:
+    from docclass import escalate_eval
+
+    if args.model not in PRICES:
+        print(f"unknown model {args.model}; known: {', '.join(PRICES)}", file=sys.stderr)
+        return 2
+    base_dir = Path(args.run)
+    if not (base_dir / "config.json").exists():
+        print(f"not a run directory: {base_dir}", file=sys.stderr)
+        return 2
+    base_config, base_rows = escalate_eval.load_base(base_dir)
+    config = escalate_eval.EscalateConfig(
+        base_run=base_dir.name, threshold=args.threshold, model=args.model, effort=args.effort
+    )
+    run_dir = escalate_eval.RUNS_DIR / (args.name or config.default_name())
+    docs_by_id = {d.id: d for d in load_manifest(base_config["split"])}
+    unsure = escalate_eval.below_threshold(base_rows, args.threshold)
+    done = {r["id"] for r in load_done(run_dir / "predictions.jsonl")}
+    todo = [docs_by_id[r["id"]] for r in unsure if r["id"] not in done]
+
+    print(f"run: {run_dir.relative_to(escalate_eval.ROOT)}")
+    print(
+        f"{len(base_rows)} docs in {base_dir.name}, {len(unsure)} below {args.threshold:g}, "
+        f"{len(done)} done, {len(todo)} to escalate"
+    )
+    if todo:
+        abort = _confirm_spend(escalate_eval.estimate_cost(config, todo)["usd"], args.yes)
+        if abort is not None:
+            return abort
+        client = _make_client()
+        if client is None:
+            return 2
+
+        def progress(row: dict) -> None:
+            if row.get("error"):
+                print(f"  {row['id']}: ERROR {row['error']}", flush=True)
+                return
+            mark = "ok" if row["pred"] == row["true"] else "x"
+            outcome = "resolved" if row["resolved"] else "to a person"
+            print(
+                f"  {row['id']}: {row['first_pred']} -> {row['pred']} ({mark}, {outcome})",
+                flush=True,
+            )
+
+        try:
+            rows = escalate_eval.run_escalate_eval(
+                client, config, base_rows, docs_by_id, run_dir, workers=args.workers,
+                on_result=progress,
+            )  # fmt: skip
+        except (anthropic.AuthenticationError, anthropic.CredentialsError):
+            print(NO_KEY_MESSAGE, file=sys.stderr)
+            return 2
+    else:
+        rows = load_done(run_dir / "predictions.jsonl")
+    if not unsure:
+        print("nothing below the threshold; nothing to escalate")
+        return 0
+    run_dir.mkdir(parents=True, exist_ok=True)
+    m = escalate_eval.write_outputs(run_dir, config, base_rows, rows)
+    p = m["pipeline"]
+    acc = "n/a" if p["automated_accuracy"] is None else f"{p['automated_accuracy']:.1%}"
+    print(
+        f"\nautomated {p['automated_share']:.1%} at {acc} accuracy, to a person "
+        f"{p['human_share']:.1%} (without agent {p['human_share_without_agent']:.1%}), "
+        f"cost ${m['cost']['total_usd']:.4f}, errors {m['errors']}"
+    )
+    print(f"report: {(run_dir / 'report.md').relative_to(escalate_eval.ROOT)}")
     return 0
 
 
@@ -366,7 +472,28 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--threshold", type=float, default=DEFAULT_THRESHOLD, help="min confidence to auto-accept"
     )
+    p.add_argument("--agent-model", default=DEFAULT_MODEL, help="model for the escalation agent")
+    p.add_argument(
+        "--no-escalate", action="store_true", help="send unsure documents straight to review"
+    )
     p.set_defaults(func=cmd_process)
+
+    p = sub.add_parser("threshold", help="pick the auto-accept threshold from an eval run")
+    p.add_argument("run", help="a classification run directory, e.g. runs/dev-opus-5-5-low-k1")
+    p.add_argument(
+        "--target", type=float, default=0.97, help="accuracy the auto-accepted docs must reach"
+    )
+    p.set_defaults(func=cmd_threshold)
+
+    p = sub.add_parser("eval-escalation", help="run the escalation agent on a run's unsure docs")
+    p.add_argument("run", help="the classification run to escalate from")
+    p.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
+    p.add_argument("--model", default=DEFAULT_MODEL)
+    p.add_argument("--effort", default=AGENT_EFFORT, choices=EFFORTS)
+    p.add_argument("--name", help="run name (default built from the settings)")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--yes", action="store_true", help="skip the cost confirmation")
+    p.set_defaults(func=cmd_eval_escalation)
 
     p = sub.add_parser("eval-extract", help="score field extraction on labeled receipts")
     p.add_argument("--split", default="dev", choices=["dev", "test"])

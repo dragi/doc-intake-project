@@ -42,7 +42,7 @@ Each document is classified in one Claude call (`claude-opus-5-5` by default; `-
 
 - **Few-shot examples** (`--fewshot K`, default 1 per type) are sent ahead of the document as labeled images.
 - **Prompt caching:** the system prompt and examples are identical on every call, so they sit before a cache breakpoint. After the first call they're read from cache at a small fraction of the normal input price.
-- **Effort** (`--effort`, default `low`) sets how much the model thinks before answering. Classification rarely needs more; the eval in the next milestone measures whether it does.
+- **Effort** (`--effort`, default `low`) sets how much the model thinks before answering. Classification rarely needs more; the dev sweep measures whether it does.
 - **Cost tracking:** every call records tokens (including cache reads and writes), latency and dollar cost.
 - **Refusal fallback:** on models that support it, a refused request is retried server-side on a fallback model instead of failing.
 
@@ -51,7 +51,8 @@ Each document is classified in one Claude call (`claude-opus-5-5` by default; `-
 ```bash
 docclass extract data/docs/sroie-0000.png --type receipt      # fields as JSON
 docclass extract data/docs/sroie-0000.png --type receipt --dry-run   # show the schema
-docclass process data/docs/*.png > results.jsonl              # classify, then extract
+docclass process data/docs/*.png > results.jsonl              # classify, escalate, extract
+docclass process data/docs/*.png --no-escalate                # unsure docs go straight to review
 ```
 
 Each document type has its own Pydantic schema (invoice: vendor, number, dates, totals, line items; receipt: company, address, date, total; memo: sender, recipients, subject; and so on). Every field is required but nullable, so the model must address each one and say `null` when a field isn't on the page, rather than leaving it out or inventing a value. Dates come back as ISO dates and amounts as numbers.
@@ -61,13 +62,53 @@ Extraction sends images at up to 2576 px, the most current models accept, becaus
 `docclass process` runs the pipeline:
 
 ```
-document ──▶ classify ──▶ confidence ≥ threshold? ──yes──▶ extract ──▶ "auto"
-                                   │no
-                                   ▼
-                            "needs_review"
+document ──▶ classify ──▶ confidence ≥ threshold? ──yes──────────────────▶ extract ──▶ "auto"
+                                  │no
+                                  ▼
+                         escalation agent ──▶ resolved? ──yes──▶ extract ──▶ "escalated"
+                                                  │no
+                                                  ▼
+                                           "needs_review"
 ```
 
-Low-confidence documents aren't extracted, so no money is spent extracting the wrong fields for a misclassified document. The escalation agent (next milestone) handles them.
+Documents that end up in review aren't extracted, so no money is spent extracting the wrong fields for a misclassified document. Each result says why a person needs to look (`review_reason`) and keeps the agent's best guess.
+
+## Escalation agent
+
+The first pass sees a downscaled page once. When its confidence is below the threshold, an agent takes a second, closer look. It gets the page and the first pass's answer, and can use four tools before giving a verdict:
+
+| Tool | What it does |
+|---|---|
+| `get_page(region, rotate)` | Crops part of the page (top, bottom, left half, ...) and sends it at full resolution, optionally rotated. Letterheads, memo headers and small print are often unreadable in the overview, and they usually decide the type. |
+| `lookup_types(doc_types)` | Definitions of the candidate types plus written rules for telling the commonly confused pairs apart (invoice vs. receipt, memo vs. email, ...). |
+| `compare_to_examples(doc_types)` | Labeled example pages of the candidate types, to compare layouts side by side. |
+| `flag_for_review(reason)` | Sends the document to a person instead of guessing, with a reason for the reviewer. |
+
+The agent ends with a structured verdict (`label`, `confidence`, `reasoning`). A document counts as resolved only if the agent didn't flag it and its confidence clears the same threshold; otherwise it goes to review.
+
+- The loop runs on the SDK's **tool runner**, which sends tool results back to the model and stops when it answers. The turn limit is 8. Tool inputs are schema-checked (`strict`).
+- It runs at **medium effort** (the first pass uses low), since these are the hard cases.
+- **Caching:** the system prompt and tool definitions are cached across documents. An automatic breakpoint caches the growing conversation, so each turn reads the previous ones from cache instead of paying for them again.
+- **Costs** from every turn are added into the document's total.
+
+### Picking the threshold
+
+```bash
+docclass threshold runs/dev-opus-5-5-low-k1 --target 0.97
+docclass eval-escalation runs/dev-opus-5-5-low-k1 --threshold 0.9
+```
+
+`threshold` reads a finished dev run's auto-accept curve and picks the lowest threshold whose auto-accepted documents are at least 97% accurate. The lowest such threshold accepts the most documents automatically. It chooses from a coarse grid (0.5, 0.6, ..., 0.95) on purpose, because tuning to exact confidence values on 90 documents would overfit.
+
+`eval-escalation` runs the agent on that run's documents below the threshold and reports on the whole pipeline:
+
+- the share automated and how accurate it is
+- the share sent to a person, with and without the agent
+- how many first-pass mistakes the agent fixed, and how many correct labels it broke
+- which tools it used
+- cost per escalated document (about $0.09 at Opus medium, estimated)
+
+The default threshold in `pipeline.py` (0.85) is a placeholder until the dev runs are in.
 
 ## Evaluation
 

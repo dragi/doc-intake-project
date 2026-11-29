@@ -101,3 +101,13 @@ def fake_api():
             return json.loads(self.requests[-1].content)
 
     return FakeAPI()
+
+
+def tool_use_json(*calls: tuple[str, dict], model="claude-opus-5-5"):
+    """An assistant turn that calls tools: each call is (tool name, input)."""
+    msg = message_json(None, stop_reason="tool_use", model=model)
+    msg["content"] = [
+        {"type": "tool_use", "id": f"toolu_{i}", "name": name, "input": inputs}
+        for i, (name, inputs) in enumerate(calls)
+    ]
+    return msg

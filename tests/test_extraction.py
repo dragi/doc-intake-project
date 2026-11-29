@@ -8,7 +8,7 @@ from docclass.extraction import SCHEMAS, build_request, extract
 from docclass.pipeline import process
 from docclass.schemas import DocumentRecord, ReceiptFields
 from docclass.taxonomy import DocType
-from tests.conftest import message_json
+from tests.conftest import message_json, tool_use_json
 
 RECEIPT = {
     "company": "YONG CEN ENTERPRISE",
@@ -62,12 +62,49 @@ def test_confident_document_is_classified_then_extracted(fake_api, gray_page):
     assert r.cost_usd == pytest.approx(sum(s["cost_usd"] for s in r.steps))
 
 
-def test_low_confidence_document_stops_at_needs_review(fake_api, gray_page):
+def test_without_escalation_low_confidence_goes_straight_to_review(fake_api, gray_page):
     fake_api.script([classified("memo", 0.55)])
-    r = process(fake_api.client, gray_page, threshold=0.85)
-    assert r.status == "needs_review"
+    r = process(fake_api.client, gray_page, threshold=0.85, escalate=False)
+    assert r.status == "needs_review" and "0.55" in r.review_reason
     assert r.fields is None
     assert len(fake_api.requests) == 1  # no extraction call was paid for
+
+
+def agent_verdict(label: str, conf: float):
+    return message_json({"reasoning": "Looked closer.", "label": label, "confidence": conf})
+
+
+def test_agent_resolves_unsure_document_then_it_is_extracted(fake_api, gray_page, fewshot_pool):
+    fake_api.script(
+        [
+            classified("invoice", 0.6),
+            tool_use_json(("get_page", {"region": "top", "rotate": 0})),
+            agent_verdict("receipt", 0.95),
+            message_json(RECEIPT),
+        ]
+    )
+    r = process(fake_api.client, gray_page, threshold=0.85, examples=fewshot_pool)
+    assert r.status == "escalated"
+    assert r.doc_type is DocType.RECEIPT and r.confidence == 0.95
+    assert r.fields["total"] == 108.0
+    assert [s["step"] for s in r.steps] == ["classify", "escalate", "extract"]
+    assert r.steps[1]["turns"] == 2
+    extract_body = fake_api.last_body()
+    assert "receipt" in extract_body["messages"][0]["content"][-1]["text"]  # agent's label used
+
+
+def test_flagged_document_goes_to_review_with_the_agents_reason(fake_api, gray_page, fewshot_pool):
+    fake_api.script(
+        [
+            classified("memo", 0.5),
+            tool_use_json(("flag_for_review", {"reason": "Page is mostly illegible."})),
+            agent_verdict("memo", 0.4),
+        ]
+    )
+    r = process(fake_api.client, gray_page, threshold=0.85, examples=fewshot_pool)
+    assert r.status == "needs_review"
+    assert r.review_reason == "Page is mostly illegible."
+    assert r.fields is None and len(fake_api.requests) == 3
 
 
 def test_api_failure_becomes_error_status(fake_api, gray_page):

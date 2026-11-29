@@ -11,7 +11,8 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-# Coverage-curve thresholds. Sprint 5 picks the escalation threshold from these.
+# Coverage-curve thresholds; the escalation threshold is picked from these. A coarse grid
+# on purpose: with ~90 dev documents, tuning to the exact confidence values would overfit.
 THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95)
 
 
@@ -104,6 +105,18 @@ def coverage_curve(rows: Sequence[Row], thresholds: Sequence[float] = THRESHOLDS
             }
         )
     return out
+
+
+def pick_threshold(rows: Sequence[Row], target: float) -> dict | None:
+    """The lowest threshold whose auto-accepted documents are at least `target` accurate.
+
+    Lowest, because it auto-accepts the most documents while still meeting the target.
+    Returns that point of the coverage curve, or None if no threshold meets the target.
+    """
+    for point in coverage_curve(rows):
+        if point["accuracy"] is not None and point["accuracy"] >= target:
+            return point
+    return None
 
 
 def percentile(values: Sequence[float], p: float) -> float | None:
