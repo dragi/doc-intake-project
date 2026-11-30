@@ -19,6 +19,16 @@ from docclass.taxonomy import DocType
 ROUTED = ("auto", "escalated")
 
 
+def process_document(
+    client: anthropic.Anthropic, store: Store, doc: dict, **options
+) -> pipeline.PipelineResult:
+    """Run one stored document through the pipeline and save the result."""
+    r = pipeline.process(client, doc["path"], **options)
+    r.cost_usd += doc["cost_usd"]  # keep what earlier failed attempts cost
+    store.save_result(doc["id"], r, route=r.status if r.status in ROUTED else None)
+    return r
+
+
 def run(
     client: anthropic.Anthropic,
     store: Store,
@@ -36,12 +46,10 @@ def run(
     docs = store.to_process()
 
     def one(doc: dict) -> tuple[int, pipeline.PipelineResult]:
-        r = pipeline.process(
-            client, doc["path"], threshold=threshold, model=model, fewshot=fewshot,
+        r = process_document(
+            client, store, doc, threshold=threshold, model=model, fewshot=fewshot,
             escalate=escalate, agent_model=agent_model, examples=examples,
         )  # fmt: skip
-        r.cost_usd += doc["cost_usd"]  # keep what earlier failed attempts cost
-        store.save_result(doc["id"], r, route=r.status if r.status in ROUTED else None)
         if on_result:
             on_result(doc["id"], r)
         return doc["id"], r

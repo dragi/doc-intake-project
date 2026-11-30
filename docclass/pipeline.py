@@ -15,6 +15,7 @@ spent extracting fields for what may be the wrong type.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 import anthropic
@@ -62,6 +63,9 @@ def _escalation_step(e: escalation.Escalation) -> dict:
         "turns": e.turns,
         "tool_calls": e.tool_calls,
         "flagged": e.flagged,
+        "flag_reason": e.flag_reason,
+        "verdict": e.verdict.model_dump(mode="json") if e.verdict else None,
+        "error": e.error,
     }
 
 
@@ -75,7 +79,15 @@ def _review_reason(e: escalation.Escalation, threshold: float) -> str:
 
 def record_classification(result: PipelineResult, first, stats) -> None:
     """Fill in the first pass's answer and its cost."""
-    result.steps.append(_step("classify", stats))
+    # The first pass's own answer is kept on the step: the agent may change the label later.
+    result.steps.append(
+        {
+            **_step("classify", stats),
+            "label": first.label.value,
+            "confidence": first.confidence,
+            "reasoning": first.reasoning,
+        }
+    )
     result.cost_usd += stats.cost_usd or 0.0
     result.doc_type = first.label
     result.confidence = first.confidence
@@ -135,20 +147,30 @@ def process(
     escalate: bool = True,
     agent_model: str = escalation.DEFAULT_MODEL,
     examples: list | None = None,  # the agent's reference pages; default: the fewshot split
+    on_step: Callable[[PipelineResult], None] | None = None,  # called after each model step
 ) -> PipelineResult:
     result = PipelineResult(path=path, status="error")
+
+    def stepped() -> None:
+        if on_step:
+            on_step(result)
+
     try:
         c = classifier.classify(
             client, path, model=model, fewshot=fewshot if fewshot is not None else []
         )
         record_classification(result, c.result, c)
+        stepped()
         go = route(
             client, result, c.result, threshold=threshold, escalate=escalate,
             agent_model=agent_model, examples=examples,
         )  # fmt: skip
+        if len(result.steps) > 1:
+            stepped()
         if go:
             x = extraction.extract(client, path, result.doc_type, model=model)
             record_extraction(result, x)
+            stepped()
     except (ModelCallError, anthropic.APIError) as err:
         result.status = "error"
         result.error = str(err)

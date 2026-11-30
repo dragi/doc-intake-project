@@ -62,7 +62,7 @@ def test_result_and_steps_round_trip(store, pages):
     loaded = store.load_result(doc_id)
     assert loaded.doc_type is DocType.RECEIPT and loaded.cost_usd == 0.01
     [step] = store.steps(doc_id)
-    assert step["step"] == "classify" and step["detail"] == {"latency_s": 1.2}
+    assert step["step"] == "classify" and step["latency_s"] == 1.2
     assert store.summary()["steps"]["classify"]["calls"] == 1
 
 

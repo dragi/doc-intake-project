@@ -14,13 +14,16 @@ dependencies = [
     "pillow>=10.4",
     "pyarrow>=17",
     "huggingface_hub>=0.25",
+    "fastapi>=0.163,<1",
+    "uvicorn>=0.54",
+    "python-multipart>=0.0.33",
 ]
 
 [project.scripts]
 docclass = "docclass.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "httpx>=0.28"]  # httpx: FastAPI's test client
 
 [tool.hatch.build.targets.wheel]
 packages = ["docclass"]

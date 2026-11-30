@@ -624,6 +624,26 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from docclass.api import WEB_DIST, Settings, create_app
+
+    settings = Settings(
+        db_path=args.db, replay=args.replay, threshold=args.threshold, model=args.model,
+        agent_model=args.agent_model,
+    )  # fmt: skip
+    app = create_app(settings)
+    if not WEB_DIST.is_dir():
+        print("web/dist not found: build the app with `cd web && npm run build`, or run")
+        print("`npm run dev` there for the dev server (it proxies /api to this one)")
+    print(
+        f"docclass on http://127.0.0.1:{args.port} ({'replay' if args.replay else 'live if a key is set'})"
+    )
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    return 0
+
+
 def _confirm_spend(usd: float, yes: bool) -> int | None:
     """Show the estimate and ask. Returns an exit code to stop with, or None to go ahead."""
     print(f"estimated cost: ~${usd:.2f} (rough; actual usage is recorded per call)")
@@ -777,6 +797,14 @@ def main(argv: list[str] | None = None) -> int:
     p = queue_parser("show", "print everything stored about a document")
     p.add_argument("id", type=int)
     p.set_defaults(func=cmd_show)
+
+    p = queue_parser("serve", "start the web app (local only)")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--replay", action="store_true", help="never call the API; replay stored runs")
+    p.add_argument("--model", default=DEFAULT_MODEL)
+    p.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
+    p.add_argument("--agent-model", default=DEFAULT_MODEL)
+    p.set_defaults(func=cmd_serve)
 
     p = queue_parser("status", "counts by status and money spent")
     p.set_defaults(func=cmd_status)

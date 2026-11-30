@@ -12,6 +12,7 @@ A document's status moves through:
 
     pending ──▶ classifying ──▶ extracting ──▶ auto / escalated
        │        (batch only)    (batch only)
+       ├──▶ processing (a live run in the web app) ──▶ auto / escalated / needs_review
        └──────────────────────────────────────▶ needs_review ──▶ reviewed
                                                 error (retried on the next run)
 
@@ -77,6 +78,11 @@ CREATE TABLE IF NOT EXISTS reviews (
     created_at    TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS batches (
     id            TEXT PRIMARY KEY,
     kind          TEXT NOT NULL,       -- 'classify' or 'extract'
@@ -118,6 +124,11 @@ class Store:
     def close(self) -> None:
         self.conn.close()
 
+    def _read(self, sql: str, params: Sequence = ()) -> list[sqlite3.Row]:
+        # One connection is shared by every thread, so reads take the lock too.
+        with self.lock:
+            return self.conn.execute(sql, params).fetchall()
+
     def _write(self, sql: str, params: Sequence = ()) -> sqlite3.Cursor:
         with self.lock, self.conn:
             return self.conn.execute(sql, params)
@@ -127,7 +138,7 @@ class Store:
     def add(self, path: str | Path) -> tuple[int, bool]:
         """Ingest a file. Returns (document id, whether it was new)."""
         digest = file_hash(path)
-        row = self.conn.execute("SELECT id FROM documents WHERE sha256 = ?", (digest,)).fetchone()
+        row = next(iter(self._read("SELECT id FROM documents WHERE sha256 = ?", (digest,))), None)
         if row:
             return row["id"], False
         now = _now()
@@ -138,18 +149,18 @@ class Store:
         return cur.lastrowid, True
 
     def get(self, doc_id: int) -> dict | None:
-        row = self.conn.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone()
+        row = next(iter(self._read("SELECT * FROM documents WHERE id = ?", (doc_id,))), None)
         return _doc(row) if row else None
 
     def documents(self, statuses: Iterable[str] | None = None) -> list[dict]:
         if statuses is None:
-            rows = self.conn.execute("SELECT * FROM documents ORDER BY id").fetchall()
+            rows = self._read("SELECT * FROM documents ORDER BY id")
         else:
             statuses = list(statuses)
             marks = ",".join("?" * len(statuses))
-            rows = self.conn.execute(
+            rows = self._read(
                 f"SELECT * FROM documents WHERE status IN ({marks}) ORDER BY id", statuses
-            ).fetchall()
+            )
         return [_doc(r) for r in rows]
 
     def to_process(self) -> list[dict]:
@@ -230,15 +241,14 @@ class Store:
             )
 
     def steps(self, doc_id: int) -> list[dict]:
-        rows = self.conn.execute(
-            "SELECT * FROM steps WHERE document_id = ? ORDER BY id", (doc_id,)
-        ).fetchall()
+        rows = self._read("SELECT * FROM steps WHERE document_id = ? ORDER BY id", (doc_id,))
         out = []
         for r in rows:
             d = dict(r)
-            d["detail"] = json.loads(d["detail"]) if d["detail"] else {}
+            raw = d.pop("detail")
+            detail = json.loads(raw) if raw else {}
             d["batch"] = bool(d["batch"])
-            out.append(d)
+            out.append(detail | d)  # same shape as PipelineResult.steps, plus row metadata
         return out
 
     # ------------------------------------------------------------ reviews
@@ -266,9 +276,7 @@ class Store:
             )
 
     def reviews(self, doc_id: int) -> list[dict]:
-        rows = self.conn.execute(
-            "SELECT * FROM reviews WHERE document_id = ? ORDER BY id", (doc_id,)
-        ).fetchall()
+        rows = self._read("SELECT * FROM reviews WHERE document_id = ? ORDER BY id", (doc_id,))
         return [dict(r) for r in rows]
 
     # ------------------------------------------------------------ batches
@@ -283,9 +291,7 @@ class Store:
         self.set_status(doc_ids, status, batch_id)
 
     def open_batches(self) -> list[dict]:
-        rows = self.conn.execute(
-            "SELECT * FROM batches WHERE status = 'submitted' ORDER BY created_at"
-        ).fetchall()
+        rows = self._read("SELECT * FROM batches WHERE status = 'submitted' ORDER BY created_at")
         return [dict(r) for r in rows]
 
     def close_batch(self, batch_id: str) -> None:
@@ -294,19 +300,30 @@ class Store:
             (_now(), batch_id),
         )
 
+    # ------------------------------------------------------------ metadata
+
+    def get_meta(self, key: str) -> str | None:
+        rows = self._read("SELECT value FROM meta WHERE key = ?", (key,))
+        return rows[0]["value"] if rows else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        self._write(
+            "INSERT INTO meta (key, value) VALUES (?, ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+
     # ------------------------------------------------------------ reporting
 
     def summary(self) -> dict:
-        counts = dict(
-            self.conn.execute("SELECT status, COUNT(*) FROM documents GROUP BY status").fetchall()
-        )
+        counts = dict(self._read("SELECT status, COUNT(*) FROM documents GROUP BY status"))
         by_step = {
             r["step"]: {"calls": r["calls"], "cost_usd": r["cost"]}
-            for r in self.conn.execute(
+            for r in self._read(
                 "SELECT step, COUNT(*) AS calls, SUM(cost_usd) AS cost FROM steps GROUP BY step"
             )
         }
-        total = self.conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM documents").fetchone()[0]
+        total = self._read("SELECT COALESCE(SUM(cost_usd), 0) FROM documents")[0][0]
         return {"documents": counts, "steps": by_step, "total_cost_usd": total}
 
 

@@ -157,6 +157,34 @@ Some parts of the pipeline can't use batches:
 
 Few-shot images repeat in every classification request, so a large queue is split across several batches to stay under the 256 MB limit. Each step's cost is recorded at the rate actually paid.
 
+## Web app
+
+A React + TypeScript app (`web/`) on a FastAPI backend (`docclass/api.py`). Both run locally only, and the API has no authentication.
+
+```bash
+cd web && npm install && npm run build && cd ..
+docclass serve                       # http://127.0.0.1:8000
+```
+
+It has three pages:
+
+- **Documents:** upload scans and watch each one go through the pipeline. The page shows the first-pass answer and the routing decision. For escalated documents it also shows every tool call the agent made and its verdict, then the extracted fields, with tokens, cache share, latency and cost for each step.
+- **Review queue:** the documents the agent couldn't settle, oldest first, each with the reason a person is needed. Confirm the best guess or pick another type. In live mode, fields are then extracted for the chosen type.
+- **Results:** the eval runs in `runs/`. It shows a comparison table, the auto-accept curve with the current threshold marked, F1 per type, the most common mix-ups, escalation and extraction results, and how much the database's processing has cost so far.
+
+**Live and replay modes.** With `ANTHROPIC_API_KEY` set, uploads are processed for real, and the page updates as each step finishes. Without a key, or with `docclass serve --replay`, no model is ever called. The app instead plays back the steps already stored for each document, one at a time, so the demo works offline and costs nothing. Reviews work in both modes.
+
+**Sample data.** To work on the UI before having a key:
+
+```bash
+python scripts/sample_data.py
+docclass serve --replay --db data/sample.sqlite
+```
+
+The labels come from the dataset, and the confidences, tool calls and costs are made up. No model output is involved. The database is marked as sample data, and the app shows a banner saying so the whole time.
+
+**Development:** `npm run dev` in `web/` starts Vite with hot reload and forwards `/api` to `docclass serve` on port 8000. `npm test` runs the component tests (Vitest and Testing Library), and `npm run typecheck` runs the TypeScript compiler.
+
 ## Evaluation
 
 ```bash
@@ -195,7 +223,8 @@ The dev split (90 docs) is for choosing settings; the test split (225 docs) is r
 ## Tests
 
 ```bash
-pytest
+pytest                    # Python: pipeline, agent, batches, store, API
+cd web && npm test        # React components
 ```
 
 The tests need no API key and no network: they run the real SDK against a fake HTTP transport and check the exact request body sent (schema, effort, cache breakpoints, fallbacks) and how responses, refusals and truncated outputs are handled.
