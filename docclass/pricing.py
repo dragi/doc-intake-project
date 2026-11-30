@@ -1,12 +1,15 @@
 """Per-request cost from the API's usage numbers.
 
 Prices are USD per million tokens (Claude API list prices, November 2026). Thinking
-tokens are billed as output and are already included in usage.output_tokens.
+tokens are billed as output and are already included in usage.output_tokens. Requests
+sent through the Message Batches API cost half on every token type.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+BATCH_DISCOUNT = 0.5
 
 
 @dataclass(frozen=True)
@@ -33,14 +36,20 @@ def cost_usd(
     output_tokens: int,
     cache_write_tokens: int = 0,
     cache_read_tokens: int = 0,
+    *,
+    batch: bool = False,
 ) -> float | None:
     """Cost of one request, or None for a model without a known price."""
     price = PRICES.get(model)
     if price is None:
         return None
     return (
-        input_tokens * price.input
-        + output_tokens * price.output
-        + cache_write_tokens * price.cache_write
-        + cache_read_tokens * price.cache_read
-    ) / 1_000_000
+        (
+            input_tokens * price.input
+            + output_tokens * price.output
+            + cache_write_tokens * price.cache_write
+            + cache_read_tokens * price.cache_read
+        )
+        / 1_000_000
+        * (BATCH_DISCOUNT if batch else 1.0)
+    )

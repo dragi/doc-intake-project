@@ -73,6 +73,58 @@ def _review_reason(e: escalation.Escalation, threshold: float) -> str:
     return f"agent confidence {e.verdict.confidence:.2f} is below {threshold:.2f}"
 
 
+def record_classification(result: PipelineResult, first, stats) -> None:
+    """Fill in the first pass's answer and its cost."""
+    result.steps.append(_step("classify", stats))
+    result.cost_usd += stats.cost_usd or 0.0
+    result.doc_type = first.label
+    result.confidence = first.confidence
+    result.reasoning = first.reasoning
+
+
+def route(
+    client: anthropic.Anthropic,
+    result: PipelineResult,
+    first,
+    *,
+    threshold: float,
+    escalate: bool,
+    agent_model: str,
+    examples: list | None,
+) -> bool:
+    """Decide what happens after classification. Returns True if fields should be extracted.
+
+    Confident documents go straight to extraction ("auto"). Unsure ones go to the agent
+    if escalation is on; whatever it can't settle ends at "needs_review".
+    """
+    if first.confidence >= threshold:
+        result.status = "auto"
+        return True
+    if not escalate:
+        result.status = "needs_review"
+        result.review_reason = f"confidence {first.confidence:.2f} is below {threshold:.2f}"
+        return False
+    e = escalation.escalate(client, result.path, first, model=agent_model, examples=examples)
+    result.steps.append(_escalation_step(e))
+    result.cost_usd += e.cost_usd
+    if e.verdict is not None:
+        result.doc_type = e.verdict.label
+        result.confidence = e.verdict.confidence
+        result.reasoning = e.verdict.reasoning
+    if not escalation.resolved(e, threshold):
+        result.status = "needs_review"
+        result.review_reason = _review_reason(e, threshold)
+        return False
+    result.status = "escalated"
+    return True
+
+
+def record_extraction(result: PipelineResult, x) -> None:
+    result.steps.append(_step("extract", x))
+    result.cost_usd += x.cost_usd or 0.0
+    result.fields = x.fields.model_dump(mode="json")
+
+
 def process(
     client: anthropic.Anthropic,
     path: str,
@@ -89,38 +141,15 @@ def process(
         c = classifier.classify(
             client, path, model=model, fewshot=fewshot if fewshot is not None else []
         )
-        result.steps.append(_step("classify", c))
-        result.cost_usd += c.cost_usd or 0.0
-        result.doc_type = c.result.label
-        result.confidence = c.result.confidence
-        result.reasoning = c.result.reasoning
-        status = "auto"
-
-        if c.result.confidence < threshold:
-            if not escalate:
-                result.status = "needs_review"
-                result.review_reason = (
-                    f"confidence {c.result.confidence:.2f} is below {threshold:.2f}"
-                )
-                return result
-            e = escalation.escalate(client, path, c.result, model=agent_model, examples=examples)
-            result.steps.append(_escalation_step(e))
-            result.cost_usd += e.cost_usd
-            if e.verdict is not None:
-                result.doc_type = e.verdict.label
-                result.confidence = e.verdict.confidence
-                result.reasoning = e.verdict.reasoning
-            if not escalation.resolved(e, threshold):
-                result.status = "needs_review"
-                result.review_reason = _review_reason(e, threshold)
-                return result
-            status = "escalated"
-
-        x = extraction.extract(client, path, result.doc_type, model=model)
-        result.steps.append(_step("extract", x))
-        result.cost_usd += x.cost_usd or 0.0
-        result.fields = x.fields.model_dump(mode="json")
-        result.status = status
+        record_classification(result, c.result, c)
+        go = route(
+            client, result, c.result, threshold=threshold, escalate=escalate,
+            agent_model=agent_model, examples=examples,
+        )  # fmt: skip
+        if go:
+            x = extraction.extract(client, path, result.doc_type, model=model)
+            record_extraction(result, x)
     except (ModelCallError, anthropic.APIError) as err:
+        result.status = "error"
         result.error = str(err)
     return result

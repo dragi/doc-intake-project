@@ -78,6 +78,7 @@ def fake_api():
                 {"reasoning": "Bill with amount due.", "label": "invoice", "confidence": 0.93}
             )
             self.queue: list[dict | int] | None = None
+            self.batches: dict[str, dict] = {}  # id -> {"requests", "ended", "results"}
             transport = httpx.MockTransport(self._handle)
             self.client = anthropic.Anthropic(
                 api_key="test-key", http_client=httpx.Client(transport=transport), max_retries=0
@@ -87,7 +88,57 @@ def fake_api():
             """Return these in order: a message dict, or an int HTTP error status."""
             self.queue = list(responses)
 
+        def finish_batch(self, batch_id: str, answer) -> None:
+            """End a batch. answer(custom_id, params) returns a message dict, or a str error."""
+            b = self.batches[batch_id]
+            b["ended"] = True
+            b["results"] = []
+            for r in b["requests"]:
+                out = answer(r["custom_id"], r["params"])
+                if isinstance(out, str):
+                    err = {
+                        "type": "error",
+                        "error": {"type": "invalid_request_error", "message": out},
+                    }
+                    result = {"type": "errored", "error": err}
+                else:
+                    result = {"type": "succeeded", "message": out}
+                b["results"].append({"custom_id": r["custom_id"], "result": result})
+
+        def _batch_json(self, batch_id: str) -> dict:
+            b = self.batches[batch_id]
+            return {
+                "id": batch_id,
+                "type": "message_batch",
+                "processing_status": "ended" if b["ended"] else "in_progress",
+                "request_counts": {
+                    "processing": 0 if b["ended"] else len(b["requests"]),
+                    "succeeded": len(b["requests"]) if b["ended"] else 0,
+                    "errored": 0, "canceled": 0, "expired": 0,
+                },  # fmt: skip
+                "results_url": f"https://api.anthropic.com/v1/messages/batches/{batch_id}/results"
+                if b["ended"]
+                else None,
+                "created_at": "2026-11-29T00:00:00Z",
+                "expires_at": "2026-11-30T00:00:00Z",
+                "ended_at": None, "archived_at": None, "cancel_initiated_at": None,
+            }  # fmt: skip
+
+        def _handle_batches(self, request: httpx.Request) -> httpx.Response:
+            parts = request.url.path.removeprefix("/v1/messages/batches").strip("/").split("/")
+            if request.method == "POST" and parts == [""]:
+                batch_id = f"msgbatch_{len(self.batches)}"
+                body = json.loads(request.content)
+                self.batches[batch_id] = {"requests": body["requests"], "ended": False}
+                return httpx.Response(200, json=self._batch_json(batch_id))
+            if len(parts) == 2 and parts[1] == "results":
+                lines = "".join(json.dumps(r) + "\n" for r in self.batches[parts[0]]["results"])
+                return httpx.Response(200, content=lines.encode())
+            return httpx.Response(200, json=self._batch_json(parts[0]))
+
         def _handle(self, request: httpx.Request) -> httpx.Response:
+            if request.url.path.startswith("/v1/messages/batches"):
+                return self._handle_batches(request)
             self.requests.append(request)
             if self.queue is None:
                 return httpx.Response(200, json=self.response)

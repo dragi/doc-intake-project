@@ -9,3 +9,5 @@ DOCS_DIR = DATA_DIR / "docs"
 MANIFEST_DIR = DATA_DIR / "manifests"
 
 SEED = 42
+
+DB_PATH = DATA_DIR / "docclass.sqlite"  # results and the review queue (not committed)

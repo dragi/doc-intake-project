@@ -24,6 +24,7 @@ from docclass.classifier import (
     classify,
     select_fewshot,
 )
+from docclass.config import DB_PATH
 from docclass.data import load_manifest
 from docclass.escalation import DEFAULT_EFFORT as AGENT_EFFORT
 from docclass.extraction import EXTRACT_MAX_EDGE
@@ -408,6 +409,221 @@ def cmd_eval_escalation(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- intake queue (SQLite)
+
+
+def _store(args: argparse.Namespace):
+    from docclass.store import Store
+
+    return Store(args.db)
+
+
+def cmd_ingest(args: argparse.Namespace) -> int:
+    missing = [p for p in args.paths if not Path(p).is_file()]
+    if missing:
+        print(f"file not found: {', '.join(missing)}", file=sys.stderr)
+        return 2
+    store = _store(args)
+    new = sum(store.add(p)[1] for p in args.paths)
+    print(f"added {new} document(s), {len(args.paths) - new} already in the queue")
+    print(f"{len(store.to_process())} waiting to be processed")
+    return 0
+
+
+def _estimate_queue(docs: list[dict], fewshot: int, model: str, batch: bool) -> float:
+    from docclass import evaluate
+
+    config = evaluate.RunConfig(
+        split="queue", model=model, effort=DEFAULT_EFFORT, fewshot=fewshot,
+        max_edge=DEFAULT_MAX_EDGE,
+    )  # fmt: skip
+    records = [_record(d) for d in docs]
+    classify = evaluate.estimate_cost(config, records)["usd"]
+    # Extraction runs on most documents and reads the page at higher resolution.
+    price = PRICES[model]
+    extract = (
+        sum(
+            evaluate.image_tokens(d["path"], EXTRACT_MAX_EDGE) * price.input + 900 * price.output
+            for d in docs
+        )
+        / 1_000_000
+    )
+    usd = classify + extract
+    return usd / 2 if batch else usd
+
+
+def _record(d: dict):
+    from docclass.schemas import DocumentRecord
+
+    return DocumentRecord(
+        id=str(d["id"]), split="dev", label=DocType.OTHER, source="rvl_cdip",
+        source_label="", path=d["path"],
+    )  # fmt: skip
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    from docclass import intake
+
+    store = _store(args)
+    docs = store.to_process()
+    if not docs:
+        print("nothing to process; add documents with docclass ingest")
+        return 0
+    print(f"{len(docs)} document(s) to process (live calls; see docclass batch for half price)")
+    usd = _estimate_queue(docs, args.fewshot, args.model, batch=False)
+    abort = _confirm_spend(usd, args.yes)
+    if abort is not None:
+        return abort
+    client = _make_client()
+    if client is None:
+        return 2
+
+    def progress(doc_id: int, r) -> None:
+        kind = r.doc_type.value if r.doc_type else "?"
+        extra = f" ({r.review_reason})" if r.review_reason else f" ({r.error})" if r.error else ""
+        print(f"  #{doc_id} {kind}: {r.status}{extra}", flush=True)
+
+    try:
+        intake.run(
+            client, store, threshold=args.threshold, model=args.model,
+            fewshot=select_fewshot(args.fewshot), escalate=not args.no_escalate,
+            agent_model=args.agent_model, workers=args.workers, on_result=progress,
+        )  # fmt: skip
+    except (anthropic.AuthenticationError, anthropic.CredentialsError):
+        print(NO_KEY_MESSAGE, file=sys.stderr)
+        return 2
+    _print_summary(store)
+    return 0
+
+
+def cmd_batch_submit(args: argparse.Namespace) -> int:
+    from docclass import batch
+
+    store = _store(args)
+    docs = store.to_process()
+    if not docs:
+        print("nothing to submit; add documents with docclass ingest")
+        return 0
+    print(f"{len(docs)} document(s) to classify in a batch (half price, results within 24h)")
+    abort = _confirm_spend(_estimate_queue(docs, args.fewshot, args.model, batch=True), args.yes)
+    if abort is not None:
+        return abort
+    client = _make_client()
+    if client is None:
+        return 2
+    try:
+        ids = batch.submit_classify(
+            client, store, docs, model=args.model, fewshot=select_fewshot(args.fewshot)
+        )
+    except (anthropic.AuthenticationError, anthropic.CredentialsError):
+        print(NO_KEY_MESSAGE, file=sys.stderr)
+        return 2
+    print(f"submitted {', '.join(ids)}; run docclass batch collect once it has ended")
+    return 0
+
+
+def cmd_batch_collect(args: argparse.Namespace) -> int:
+    from docclass import batch
+
+    store = _store(args)
+    if not store.open_batches():
+        print("no open batches")
+        return 0
+    client = _make_client()
+    if client is None:
+        return 2
+    try:
+        while True:
+            if args.wait:
+                batch.wait(client, store)
+            c = batch.collect(
+                client, store, threshold=args.threshold, escalate=not args.no_escalate,
+                agent_model=args.agent_model,
+            )  # fmt: skip
+            print(
+                f"collected {c['collected']} batch(es): {c['to_extract']} sent for extraction, "
+                f"{c['needs_review']} to review, {c['errors']} errors; {c['waiting']} still processing"
+            )
+            if not (args.wait and store.open_batches()):
+                break
+    except (anthropic.AuthenticationError, anthropic.CredentialsError):
+        print(NO_KEY_MESSAGE, file=sys.stderr)
+        return 2
+    _print_summary(store)
+    return 0
+
+
+def cmd_queue(args: argparse.Namespace) -> int:
+    queue = _store(args).review_queue()
+    if not queue:
+        print("review queue is empty")
+        return 0
+    print(f"{len(queue)} document(s) waiting for review\n")
+    for d in queue:
+        guess = f"{d['doc_type']} ({d['confidence']:.2f})" if d["doc_type"] else "no guess"
+        print(f"#{d['id']}  {d['path']}\n     best guess {guess}: {d['review_reason']}")
+    return 0
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    from docclass import intake
+
+    store = _store(args)
+    doc = store.get(args.id)
+    if doc is None:
+        print(f"no document #{args.id}", file=sys.stderr)
+        return 2
+    label = DocType(args.label) if args.label else None
+    if label is None:
+        if not doc["doc_type"]:
+            print("no best guess to accept; pass --label", file=sys.stderr)
+            return 2
+        label = DocType(doc["doc_type"])
+    client = None if args.no_extract else _make_client()
+    try:
+        d = intake.review(
+            client, store, args.id, label, note=args.note, reviewer=args.reviewer,
+            extract=not args.no_extract,
+        )  # fmt: skip
+    except (anthropic.AuthenticationError, anthropic.CredentialsError):
+        print(NO_KEY_MESSAGE, file=sys.stderr)
+        return 2
+    print(f"#{args.id} reviewed as {label.value}")
+    if d["fields"] is not None:
+        print(json.dumps(d["fields"], indent=2))
+    elif d["error"]:
+        print(d["error"], file=sys.stderr)
+    return 0
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    store = _store(args)
+    doc = store.get(args.id)
+    if doc is None:
+        print(f"no document #{args.id}", file=sys.stderr)
+        return 2
+    doc["steps"] = store.steps(args.id)
+    doc["reviews"] = store.reviews(args.id)
+    print(json.dumps(doc, indent=2))
+    return 0
+
+
+def _print_summary(store) -> None:
+    s = store.summary()
+    counts = ", ".join(f"{k} {v}" for k, v in sorted(s["documents"].items()))
+    print(f"\nqueue: {counts or 'empty'}; total spent ${s['total_cost_usd']:.4f}")
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    store = _store(args)
+    _print_summary(store)
+    for step, v in store.summary()["steps"].items():
+        print(f"  {step}: {v['calls']} call(s), ${v['cost_usd'] or 0:.4f}")
+    for b in store.open_batches():
+        print(f"  open batch {b['id']} ({b['kind']}, {b['request_count']} requests)")
+    return 0
+
+
 def _confirm_spend(usd: float, yes: bool) -> int | None:
     """Show the estimate and ask. Returns an exit code to stop with, or None to go ahead."""
     print(f"estimated cost: ~${usd:.2f} (rough; actual usage is recorded per call)")
@@ -508,6 +724,62 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("compare", help="compare finished eval runs")
     p.add_argument("runs", nargs="+", help="run directories, e.g. runs/dev-*")
     p.set_defaults(func=cmd_compare)
+
+    def queue_parser(name: str, help: str, parent=sub) -> argparse.ArgumentParser:
+        q = parent.add_parser(name, help=help)
+        q.add_argument(
+            "--db", default=str(DB_PATH), help="SQLite file (default data/docclass.sqlite)"
+        )
+        return q
+
+    def routing_args(q: argparse.ArgumentParser) -> None:
+        q.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
+        q.add_argument("--agent-model", default=DEFAULT_MODEL)
+        q.add_argument("--no-escalate", action="store_true")
+
+    p = queue_parser("ingest", "add document images to the intake queue")
+    p.add_argument("paths", nargs="+")
+    p.set_defaults(func=cmd_ingest)
+
+    p = queue_parser("run", "process the queue now with live calls")
+    p.add_argument("--model", default=DEFAULT_MODEL)
+    p.add_argument("--fewshot", type=int, default=1, metavar="K")
+    routing_args(p)
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--yes", action="store_true", help="skip the cost confirmation")
+    p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("batch", help="process the queue through the Batches API at half price")
+    bsub = p.add_subparsers(dest="batch_command", required=True)
+    p = queue_parser("submit", "submit pending documents for classification", bsub)
+    p.add_argument("--model", default=DEFAULT_MODEL)
+    p.add_argument("--fewshot", type=int, default=1, metavar="K")
+    p.add_argument("--yes", action="store_true", help="skip the cost confirmation")
+    p.set_defaults(func=cmd_batch_submit)
+    p = queue_parser("collect", "collect finished batches and move documents along", bsub)
+    routing_args(p)
+    p.add_argument("--wait", action="store_true", help="wait until every batch has ended")
+    p.set_defaults(func=cmd_batch_collect)
+
+    p = queue_parser("queue", "list documents waiting for review")
+    p.set_defaults(func=cmd_queue)
+
+    p = queue_parser("review", "record a decision on a document in the review queue")
+    p.add_argument("id", type=int)
+    p.add_argument(
+        "--label", choices=[t.value for t in DocType], help="default: accept the best guess"
+    )
+    p.add_argument("--note")
+    p.add_argument("--reviewer")
+    p.add_argument("--no-extract", action="store_true", help="don't extract fields afterwards")
+    p.set_defaults(func=cmd_review)
+
+    p = queue_parser("show", "print everything stored about a document")
+    p.add_argument("id", type=int)
+    p.set_defaults(func=cmd_show)
+
+    p = queue_parser("status", "counts by status and money spent")
+    p.set_defaults(func=cmd_status)
 
     args = parser.parse_args(argv)
     return args.func(args)

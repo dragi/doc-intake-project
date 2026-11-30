@@ -2,7 +2,7 @@
 
 A back-office intake pipeline built on the Claude API. It sorts incoming scanned documents into types (invoice, receipt, form, letter, memo, email, budget, resume, other) and extracts the key fields from each.
 
-> Work in progress. Results, architecture diagram and demo come in later milestones.
+> Work in progress. Results, the architecture diagram and the demo come in later milestones.
 
 ## Setup
 
@@ -109,6 +109,53 @@ docclass eval-escalation runs/dev-opus-5-5-low-k1 --threshold 0.9
 - cost per escalated document (about $0.09 at Opus medium, estimated)
 
 The default threshold in `pipeline.py` (0.85) is a placeholder until the dev runs are in.
+
+## Intake queue and batch processing
+
+Documents can also go through a persistent queue stored in SQLite (`data/docclass.sqlite`, not committed):
+
+```bash
+docclass ingest data/docs/*.png      # add files to the queue (the same file twice is skipped)
+docclass run                         # process the queue now with live calls
+docclass queue                       # documents waiting for a person
+docclass review 12 --label letter    # decide one; fields are extracted for that type
+docclass review 13                   # or accept the pipeline's best guess
+docclass show 12                     # everything stored about a document
+docclass status                      # counts by status and money spent
+```
+
+The database holds:
+
+| Table | What it records |
+|---|---|
+| `documents` | Each document's current status, type, confidence, fields, review reason and total cost |
+| `steps` | Every model call made for a document (classify, escalate, extract) with model, tokens, cost and the agent's tool calls, so any result can be traced to how it was reached |
+| `reviews` | Who changed what in the review queue, and the type before the change |
+| `batches` | Message Batches submitted but not yet collected |
+
+Files are identified by content hash, so the same scan arriving twice isn't paid for twice. Documents that fail are retried on the next run.
+
+### Batch mode (half price)
+
+```bash
+docclass batch submit                # classification requests for every pending document
+docclass batch collect --wait        # wait, then route results and submit extraction
+docclass batch collect --wait        # collect the extraction batch
+```
+
+The **Message Batches API** costs half as much per token. Most batches finish within an hour, and every batch finishes within 24 hours. That makes batch mode the right fit for an overnight backlog, while `docclass run` is for documents someone is waiting on. Collecting a classification batch does three things:
+
+- stores each answer
+- runs the escalation agent on documents below the threshold
+- submits one extraction batch for everything that's settled
+
+Some parts of the pipeline can't use batches:
+
+- **The escalation agent** is a multi-turn tool loop, and a batch request is a single turn. Unsure documents are therefore escalated with normal calls during collect. They're a minority by design.
+- **Refusal fallbacks** aren't accepted on batches. A refused document is marked as an error and retried on the next run.
+- **Structured outputs** work in batches, but the SDK's `parse()` helper doesn't. Batch requests therefore carry the same JSON schema in `output_config.format`, and the answers are validated against the same Pydantic models.
+
+Few-shot images repeat in every classification request, so a large queue is split across several batches to stay under the 256 MB limit. Each step's cost is recorded at the rate actually paid.
 
 ## Evaluation
 
